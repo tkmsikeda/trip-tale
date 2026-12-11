@@ -16,6 +16,36 @@ logger.setLevel(log_level)
 
 s3 = boto3.client("s3")
 
+MITENE_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+)
+RATE_LIMIT_HEADERS = (
+    "Retry-After",
+    "X-RateLimit-Limit",
+    "X-RateLimit-Remaining",
+    "X-RateLimit-Reset",
+    "X-RateLimit-Reset-After",
+)
+
+
+def _log_mitene_forbidden_response(response: requests.Response) -> None:
+    if response.status_code != 403:
+        return
+
+    rate_limit_headers = {
+        header: response.headers[header]
+        for header in RATE_LIMIT_HEADERS
+        if header in response.headers
+    }
+    logger.warning(
+        "Mitene login returned 403: url=%s, response_body=%r, "
+        "rate_limit_headers=%s",
+        response.url,
+        response.text[:1000],
+        rate_limit_headers,
+    )
+
 
 def _make_filename(media_file: dict) -> str:
     """メディア情報からダウンロード先のファイル名を生成する
@@ -99,8 +129,10 @@ def _login_to_mitene(album_url: str, password: str) -> requests.Session:
     """
     login_url = f"{album_url.rstrip('/')}/login"
     session = requests.Session()
+    session.headers.update({"User-Agent": MITENE_USER_AGENT})
 
     response = session.get(login_url, timeout=30)
+    _log_mitene_forbidden_response(response)
     response.raise_for_status()
     soup = BeautifulSoup(response.text, "html.parser")
     token_input = soup.find("input", {"name": "authenticity_token"})
@@ -117,6 +149,7 @@ def _login_to_mitene(album_url: str, password: str) -> requests.Session:
         allow_redirects=False,
         timeout=30,
     )
+    _log_mitene_forbidden_response(response)
     if response.status_code != 302:
         response.raise_for_status()
         raise requests.exceptions.HTTPError(
