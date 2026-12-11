@@ -336,6 +336,7 @@ def lambda_handler(event, context):
             s3_bucket,
             target_start_at,
             target_end_at,
+            s3_prefix="mitene-download",
         )
         logger.info("[Step 2/2] ✓ Media processing complete")
 
